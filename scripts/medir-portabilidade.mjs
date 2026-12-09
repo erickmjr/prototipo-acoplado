@@ -11,7 +11,23 @@
  */
 import { execSync } from "node:child_process";
 
-const REFERENCIA = process.argv[2] ?? "baseline-portabilidade";
+function referenciaPadrao() {
+  // A tag marca o commit congelado. Em um clone que não a tenha, o mesmo
+  // commit é a ponta de main, então a medição continua reproduzível.
+  for (const candidata of ["baseline-portabilidade", "origin/main", "main"]) {
+    try {
+      execSync(`git rev-parse --verify --quiet ${candidata}`, {
+        stdio: ["ignore", "pipe", "ignore"]
+      });
+      return candidata;
+    } catch {
+      continue;
+    }
+  }
+  throw new Error("Nenhuma referência de baseline encontrada.");
+}
+
+const REFERENCIA = process.argv[2] ?? referenciaPadrao();
 
 // Classificação dos caminhos deste repositório.
 const CATEGORIAS = [
