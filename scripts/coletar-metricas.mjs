@@ -18,11 +18,20 @@ const RAIZ = process.cwd();
 const CAMINHOS_DE_NEGOCIO = ["src/handlers"];
 
 // Expressões que caracterizam uma linha dedicada a simular serviço externo.
+// O conjunto é deliberadamente neutro quanto ao fornecedor: trocar o banco
+// não pode, por si só, alterar o que a métrica considera simulação.
 const MARCAS_DE_SIMULACAO = [
   "aws-sdk-client-mock",
   "mockClient",
+  "@aws-sdk/",
+  "mongodb",
+  "MongoClient",
   "vi.mock(",
-  "@aws-sdk/"
+  "vi.hoisted(",
+  "mockReset",
+  "mockResolvedValue",
+  "mockReturnValue",
+  ".resolves("
 ];
 
 function listarArquivos(diretorio, sufixo) {
@@ -85,22 +94,24 @@ function coberturaDaLogicaDeNegocio() {
 }
 
 function violacoesDaRegraDeDependencia() {
+  let saida = "{}";
+
   try {
-    execSync("npx depcruise src --config .dependency-cruiser.cjs --output-type json", {
-      stdio: ["ignore", "pipe", "ignore"]
-    });
+    saida = execSync(
+      "npx depcruise src --config .dependency-cruiser.cjs --output-type json",
+      { stdio: ["ignore", "pipe", "ignore"] }
+    ).toString();
   } catch (erro) {
-    const saida = erro.stdout?.toString() ?? "{}";
-    const relatorio = JSON.parse(saida);
-    return relatorio.summary?.error ?? 0;
+    saida = erro.stdout?.toString() ?? "{}";
   }
 
-  const saida = execSync(
-    "npx depcruise src --config .dependency-cruiser.cjs --output-type json",
-    { stdio: ["ignore", "pipe", "ignore"] }
-  ).toString();
+  const violacoes = JSON.parse(saida).summary?.violations ?? [];
+  const deRegra = violacoes.filter((v) => v.rule?.name !== "sem-dependencia-circular");
 
-  return JSON.parse(saida).summary?.error ?? 0;
+  return {
+    arestas: deRegra.length,
+    modulos: new Set(deRegra.map((v) => v.from)).size
+  };
 }
 
 const simulacao = contarLinhasDeSimulacao();
@@ -122,4 +133,5 @@ console.log(
     `(${simulacao.linhasDeTeste} linhas em ${simulacao.arquivos} arquivos)`
 );
 console.log("\nDesacoplamento de infraestrutura");
-console.log(`  Violações da regra de dependência: ${violacoes}`);
+console.log(`  Violações da regra de dependência: ${violacoes.arestas}`);
+console.log(`  Módulos em violação: ${violacoes.modulos}`);
