@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import {
-  DynamoDBDocumentClient,
-  GetCommand,
-  PutCommand
-} from "@aws-sdk/lib-dynamodb";
+import { MongoClient } from "mongodb";
 
-const cliente = new DynamoDBClient({});
-const documento = DynamoDBDocumentClient.from(cliente);
-const TABELA_RESTAURANTES = process.env.TABELA_RESTAURANTES ?? "restaurantes";
-const TABELA_INSUMOS = process.env.TABELA_INSUMOS ?? "insumos";
+const cliente = new MongoClient(
+  process.env.MONGODB_URI ?? "mongodb://localhost:27017"
+);
+const banco = cliente.db(process.env.MONGODB_DB ?? "crm");
+const colecaoRestaurantes = banco.collection(
+  process.env.COLECAO_RESTAURANTES ?? "restaurantes"
+);
+const colecaoInsumos = banco.collection(
+  process.env.COLECAO_INSUMOS ?? "insumos"
+);
 
 const UNIDADES = ["KG", "L", "UN"];
 
@@ -108,11 +109,12 @@ export const handler = async (
     };
   }
 
-  const restaurante = await documento.send(
-    new GetCommand({ TableName: TABELA_RESTAURANTES, Key: { id: restauranteId } })
+  const restaurante = await colecaoRestaurantes.findOne(
+    { id: restauranteId },
+    { projection: { _id: 0 } }
   );
 
-  if (!restaurante.Item) {
+  if (!restaurante) {
     return {
       statusCode: 404,
       body: JSON.stringify({
@@ -122,7 +124,7 @@ export const handler = async (
     };
   }
 
-  if (restaurante.Item.status !== "ATIVO") {
+  if (restaurante.status !== "ATIVO") {
     return {
       statusCode: 409,
       body: JSON.stringify({
@@ -145,13 +147,7 @@ export const handler = async (
     criadoEm: new Date().toISOString()
   };
 
-  await documento.send(
-    new PutCommand({
-      TableName: TABELA_INSUMOS,
-      Item: insumo,
-      ConditionExpression: "attribute_not_exists(id)"
-    })
-  );
+  await colecaoInsumos.insertOne({ ...insumo });
 
   return {
     statusCode: 201,

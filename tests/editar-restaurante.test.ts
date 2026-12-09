@@ -1,17 +1,31 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { mockClient } from "aws-sdk-client-mock";
-import {
-  DynamoDBDocumentClient,
-  GetCommand,
-  PutCommand
-} from "@aws-sdk/lib-dynamodb";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { APIGatewayProxyEvent } from "aws-lambda";
 import { handler } from "../src/handlers/editar-restaurante.js";
 
-// Simulação do SDK do provedor de nuvem. Cada cenário de validação exige
-// preparar previamente a resposta do GetCommand, porque a regra de negócio
-// só é alcançada depois da leitura no banco.
-const dynamo = mockClient(DynamoDBDocumentClient);
+// Simulação do driver do banco. Como a regra de negócio vive dentro do
+// handler, não há como exercitá-la sem antes interceptar a coleção do
+// MongoDB: toda verificação de validação depende desta montagem.
+const { colecao } = vi.hoisted(() => ({
+  colecao: {
+    findOne: vi.fn(),
+    insertOne: vi.fn(),
+    replaceOne: vi.fn()
+  }
+}));
+
+vi.mock("mongodb", () => ({
+  MongoClient: class {
+    db() {
+      return { collection: () => colecao };
+    }
+  }
+}));
+
+function reiniciarColecao() {
+  colecao.findOne.mockReset().mockResolvedValue(null);
+  colecao.insertOne.mockReset().mockResolvedValue({});
+  colecao.replaceOne.mockReset().mockResolvedValue({});
+}
 
 const existente = {
   id: "r-1",
@@ -23,9 +37,8 @@ const existente = {
 };
 
 beforeEach(() => {
-  dynamo.reset();
-  dynamo.on(GetCommand).resolves({ Item: existente });
-  dynamo.on(PutCommand).resolves({});
+  reiniciarColecao();
+  colecao.findOne.mockResolvedValue(existente);
 });
 
 function evento(corpo: unknown, id: string | null = "r-1"): APIGatewayProxyEvent {
@@ -53,9 +66,7 @@ describe("editar restaurante", () => {
   });
 
   it("recusa edição de restaurante inativo", async () => {
-    dynamo.on(GetCommand).resolves({
-      Item: { ...existente, status: "INATIVO" }
-    });
+    colecao.findOne.mockResolvedValue({ ...existente, status: "INATIVO" });
 
     const resposta = await handler(evento({ nome: "Qualquer Nome" }));
 
@@ -64,7 +75,7 @@ describe("editar restaurante", () => {
   });
 
   it("devolve 404 quando o restaurante não existe", async () => {
-    dynamo.on(GetCommand).resolves({});
+    colecao.findOne.mockResolvedValue(null);
 
     const resposta = await handler(evento({ nome: "Qualquer Nome" }));
 

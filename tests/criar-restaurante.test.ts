@@ -1,22 +1,34 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { mockClient } from "aws-sdk-client-mock";
-import {
-  DynamoDBDocumentClient,
-  PutCommand,
-  QueryCommand
-} from "@aws-sdk/lib-dynamodb";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { APIGatewayProxyEvent } from "aws-lambda";
 import { handler } from "../src/handlers/criar-restaurante.js";
 
-// Simulação do SDK do provedor de nuvem. Como a regra de negócio vive dentro
-// do handler, não há como exercitá-la sem antes interceptar o cliente do
-// DynamoDB: toda verificação de validação depende desta montagem.
-const dynamo = mockClient(DynamoDBDocumentClient);
+// Simulação do driver do banco. Como a regra de negócio vive dentro do
+// handler, não há como exercitá-la sem antes interceptar a coleção do
+// MongoDB: toda verificação de validação depende desta montagem.
+const { colecao } = vi.hoisted(() => ({
+  colecao: {
+    findOne: vi.fn(),
+    insertOne: vi.fn(),
+    replaceOne: vi.fn()
+  }
+}));
+
+vi.mock("mongodb", () => ({
+  MongoClient: class {
+    db() {
+      return { collection: () => colecao };
+    }
+  }
+}));
+
+function reiniciarColecao() {
+  colecao.findOne.mockReset().mockResolvedValue(null);
+  colecao.insertOne.mockReset().mockResolvedValue({});
+  colecao.replaceOne.mockReset().mockResolvedValue({});
+}
 
 beforeEach(() => {
-  dynamo.reset();
-  dynamo.on(QueryCommand).resolves({ Items: [] });
-  dynamo.on(PutCommand).resolves({});
+  reiniciarColecao();
 });
 
 function evento(corpo: unknown): APIGatewayProxyEvent {
@@ -96,7 +108,7 @@ describe("criar restaurante", () => {
   });
 
   it("recusa CNPJ já cadastrado", async () => {
-    dynamo.on(QueryCommand).resolves({ Items: [{ id: "existente" }] });
+    colecao.findOne.mockResolvedValue({ id: "existente" });
 
     const resposta = await handler(evento(valido));
 

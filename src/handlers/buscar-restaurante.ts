@@ -1,10 +1,12 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
+import { MongoClient } from "mongodb";
 
-const cliente = new DynamoDBClient({});
-const documento = DynamoDBDocumentClient.from(cliente);
-const TABELA = process.env.TABELA_RESTAURANTES ?? "restaurantes";
+const cliente = new MongoClient(
+  process.env.MONGODB_URI ?? "mongodb://localhost:27017"
+);
+const colecao = cliente
+  .db(process.env.MONGODB_DB ?? "crm")
+  .collection(process.env.COLECAO_RESTAURANTES ?? "restaurantes");
 
 export const handler = async (
   event: APIGatewayProxyEvent
@@ -21,11 +23,9 @@ export const handler = async (
     };
   }
 
-  const resultado = await documento.send(
-    new GetCommand({ TableName: TABELA, Key: { id } })
-  );
+  const encontrado = await colecao.findOne({ id }, { projection: { _id: 0 } });
 
-  if (!resultado.Item) {
+  if (!encontrado) {
     return {
       statusCode: 404,
       body: JSON.stringify({
@@ -37,6 +37,6 @@ export const handler = async (
 
   return {
     statusCode: 200,
-    body: JSON.stringify(resultado.Item)
+    body: JSON.stringify(encontrado)
   };
 };

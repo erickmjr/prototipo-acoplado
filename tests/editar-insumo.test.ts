@@ -1,16 +1,31 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { mockClient } from "aws-sdk-client-mock";
-import {
-  DynamoDBDocumentClient,
-  GetCommand,
-  PutCommand
-} from "@aws-sdk/lib-dynamodb";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { APIGatewayProxyEvent } from "aws-lambda";
 import { handler } from "../src/handlers/editar-insumo.js";
 
-// Simulação do SDK do provedor de nuvem, repetida em cada arquivo de teste
-// porque não existe ponto de composição independente da infraestrutura.
-const dynamo = mockClient(DynamoDBDocumentClient);
+// Simulação do driver do banco. Como a regra de negócio vive dentro do
+// handler, não há como exercitá-la sem antes interceptar a coleção do
+// MongoDB: toda verificação de validação depende desta montagem.
+const { colecao } = vi.hoisted(() => ({
+  colecao: {
+    findOne: vi.fn(),
+    insertOne: vi.fn(),
+    replaceOne: vi.fn()
+  }
+}));
+
+vi.mock("mongodb", () => ({
+  MongoClient: class {
+    db() {
+      return { collection: () => colecao };
+    }
+  }
+}));
+
+function reiniciarColecao() {
+  colecao.findOne.mockReset().mockResolvedValue(null);
+  colecao.insertOne.mockReset().mockResolvedValue({});
+  colecao.replaceOne.mockReset().mockResolvedValue({});
+}
 
 const existente = {
   id: "i-1",
@@ -25,9 +40,8 @@ const existente = {
 };
 
 beforeEach(() => {
-  dynamo.reset();
-  dynamo.on(GetCommand).resolves({ Item: existente });
-  dynamo.on(PutCommand).resolves({});
+  reiniciarColecao();
+  colecao.findOne.mockResolvedValue(existente);
 });
 
 function evento(
@@ -63,7 +77,7 @@ describe("editar insumo", () => {
   });
 
   it("devolve 404 quando o insumo não existe", async () => {
-    dynamo.on(GetCommand).resolves({});
+    colecao.findOne.mockResolvedValue(null);
 
     const resposta = await handler(evento({ quantidade: 1 }));
 
@@ -72,9 +86,7 @@ describe("editar insumo", () => {
   });
 
   it("recusa quantidade fracionada quando a unidade é UN", async () => {
-    dynamo.on(GetCommand).resolves({
-      Item: { ...existente, unidade: "UN" }
-    });
+    colecao.findOne.mockResolvedValue({ ...existente, unidade: "UN" });
 
     const resposta = await handler(evento({ quantidade: 1.5 }));
 

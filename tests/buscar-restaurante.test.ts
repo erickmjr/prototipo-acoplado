@@ -1,15 +1,34 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { mockClient } from "aws-sdk-client-mock";
-import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { APIGatewayProxyEvent } from "aws-lambda";
 import { handler } from "../src/handlers/buscar-restaurante.js";
 
-// Simulação do SDK do provedor de nuvem, necessária mesmo neste caso de uso,
-// que não possui regra de negócio própria.
-const dynamo = mockClient(DynamoDBDocumentClient);
+// Simulação do driver do banco. Como a regra de negócio vive dentro do
+// handler, não há como exercitá-la sem antes interceptar a coleção do
+// MongoDB: toda verificação de validação depende desta montagem.
+const { colecao } = vi.hoisted(() => ({
+  colecao: {
+    findOne: vi.fn(),
+    insertOne: vi.fn(),
+    replaceOne: vi.fn()
+  }
+}));
+
+vi.mock("mongodb", () => ({
+  MongoClient: class {
+    db() {
+      return { collection: () => colecao };
+    }
+  }
+}));
+
+function reiniciarColecao() {
+  colecao.findOne.mockReset().mockResolvedValue(null);
+  colecao.insertOne.mockReset().mockResolvedValue({});
+  colecao.replaceOne.mockReset().mockResolvedValue({});
+}
 
 beforeEach(() => {
-  dynamo.reset();
+  reiniciarColecao();
 });
 
 function evento(id?: string): APIGatewayProxyEvent {
@@ -18,8 +37,10 @@ function evento(id?: string): APIGatewayProxyEvent {
 
 describe("buscar restaurante", () => {
   it("devolve o restaurante quando ele existe", async () => {
-    dynamo.on(GetCommand).resolves({
-      Item: { id: "r-1", nome: "Cantina do Porto", status: "ATIVO" }
+    colecao.findOne.mockResolvedValue({
+      id: "r-1",
+      nome: "Cantina do Porto",
+      status: "ATIVO"
     });
 
     const resposta = await handler(evento("r-1"));
@@ -29,7 +50,7 @@ describe("buscar restaurante", () => {
   });
 
   it("devolve 404 quando o restaurante não existe", async () => {
-    dynamo.on(GetCommand).resolves({});
+    colecao.findOne.mockResolvedValue(null);
 
     const resposta = await handler(evento("inexistente"));
 

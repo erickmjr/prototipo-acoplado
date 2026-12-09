@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import {
-  DynamoDBDocumentClient,
-  PutCommand,
-  QueryCommand
-} from "@aws-sdk/lib-dynamodb";
+import { MongoClient } from "mongodb";
 
-const cliente = new DynamoDBClient({});
-const documento = DynamoDBDocumentClient.from(cliente);
-const TABELA = process.env.TABELA_RESTAURANTES ?? "restaurantes";
+const cliente = new MongoClient(
+  process.env.MONGODB_URI ?? "mongodb://localhost:27017"
+);
+const colecao = cliente
+  .db(process.env.MONGODB_DB ?? "crm")
+  .collection(process.env.COLECAO_RESTAURANTES ?? "restaurantes");
 
 export const handler = async (
   event: APIGatewayProxyEvent
@@ -74,17 +72,9 @@ export const handler = async (
     };
   }
 
-  const duplicados = await documento.send(
-    new QueryCommand({
-      TableName: TABELA,
-      IndexName: "cnpj-index",
-      KeyConditionExpression: "cnpj = :cnpj",
-      ExpressionAttributeValues: { ":cnpj": cnpj },
-      Limit: 1
-    })
-  );
+  const duplicado = await colecao.findOne({ cnpj });
 
-  if ((duplicados.Items ?? []).length > 0) {
+  if (duplicado) {
     return {
       statusCode: 409,
       body: JSON.stringify({
@@ -104,13 +94,7 @@ export const handler = async (
     criadoEm: new Date().toISOString()
   };
 
-  await documento.send(
-    new PutCommand({
-      TableName: TABELA,
-      Item: restaurante,
-      ConditionExpression: "attribute_not_exists(id)"
-    })
-  );
+  await colecao.insertOne({ ...restaurante });
 
   return {
     statusCode: 201,

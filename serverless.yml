@@ -5,8 +5,10 @@ provider:
   runtime: nodejs22.x
   region: us-east-1
   environment:
-    TABELA_RESTAURANTES: ${self:service}-restaurantes
-    TABELA_INSUMOS: ${self:service}-insumos
+    MONGODB_URI: ${env:MONGODB_URI}
+    MONGODB_DB: ${self:service}
+    COLECAO_RESTAURANTES: restaurantes
+    COLECAO_INSUMOS: insumos
 
 functions:
   criarRestaurante:

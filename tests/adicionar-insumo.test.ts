@@ -1,24 +1,45 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { mockClient } from "aws-sdk-client-mock";
-import {
-  DynamoDBDocumentClient,
-  GetCommand,
-  PutCommand
-} from "@aws-sdk/lib-dynamodb";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { APIGatewayProxyEvent } from "aws-lambda";
 import { handler } from "../src/handlers/adicionar-insumo.js";
 
-// Simulação do SDK do provedor de nuvem. Note que mesmo as validações puras
-// de quantidade e preço só podem ser exercitadas através do handler, que
-// depende do cliente do DynamoDB para completar a execução.
-const dynamo = mockClient(DynamoDBDocumentClient);
+// Simulação do driver do banco. São duas coleções, e cada uma precisa ser
+// interceptada separadamente para que a regra de negócio do handler possa
+// ser exercitada.
+const { colecoes } = vi.hoisted(() => ({
+  colecoes: {
+    restaurantes: {
+      findOne: vi.fn(),
+      insertOne: vi.fn(),
+      replaceOne: vi.fn()
+    },
+    insumos: { findOne: vi.fn(), insertOne: vi.fn(), replaceOne: vi.fn() }
+  }
+}));
+
+vi.mock("mongodb", () => ({
+  MongoClient: class {
+    db() {
+      return {
+        collection: (nome: string) =>
+          colecoes[nome as keyof typeof colecoes]
+      };
+    }
+  }
+}));
+
+function reiniciarColecoes() {
+  for (const colecao of Object.values(colecoes)) {
+    colecao.findOne.mockReset().mockResolvedValue(null);
+    colecao.insertOne.mockReset().mockResolvedValue({});
+    colecao.replaceOne.mockReset().mockResolvedValue({});
+  }
+}
 
 const restauranteAtivo = { id: "r-1", nome: "Cantina do Porto", status: "ATIVO" };
 
 beforeEach(() => {
-  dynamo.reset();
-  dynamo.on(GetCommand).resolves({ Item: restauranteAtivo });
-  dynamo.on(PutCommand).resolves({});
+  reiniciarColecoes();
+  colecoes.restaurantes.findOne.mockResolvedValue(restauranteAtivo);
 });
 
 function evento(corpo: unknown, id: string | null = "r-1"): APIGatewayProxyEvent {
@@ -96,7 +117,7 @@ describe("adicionar insumo", () => {
   });
 
   it("recusa insumo para restaurante inexistente", async () => {
-    dynamo.on(GetCommand).resolves({});
+    colecoes.restaurantes.findOne.mockResolvedValue(null);
 
     const resposta = await handler(evento(valido));
 
@@ -105,8 +126,9 @@ describe("adicionar insumo", () => {
   });
 
   it("recusa insumo para restaurante inativo", async () => {
-    dynamo.on(GetCommand).resolves({
-      Item: { ...restauranteAtivo, status: "INATIVO" }
+    colecoes.restaurantes.findOne.mockResolvedValue({
+      ...restauranteAtivo,
+      status: "INATIVO"
     });
 
     const resposta = await handler(evento(valido));

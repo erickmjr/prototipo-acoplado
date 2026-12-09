@@ -1,14 +1,12 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import {
-  DynamoDBDocumentClient,
-  GetCommand,
-  PutCommand
-} from "@aws-sdk/lib-dynamodb";
+import { MongoClient } from "mongodb";
 
-const cliente = new DynamoDBClient({});
-const documento = DynamoDBDocumentClient.from(cliente);
-const TABELA_INSUMOS = process.env.TABELA_INSUMOS ?? "insumos";
+const cliente = new MongoClient(
+  process.env.MONGODB_URI ?? "mongodb://localhost:27017"
+);
+const colecao = cliente
+  .db(process.env.MONGODB_DB ?? "crm")
+  .collection(process.env.COLECAO_INSUMOS ?? "insumos");
 
 export const handler = async (
   event: APIGatewayProxyEvent
@@ -39,11 +37,12 @@ export const handler = async (
     };
   }
 
-  const resultado = await documento.send(
-    new GetCommand({ TableName: TABELA_INSUMOS, Key: { id: insumoId } })
+  const encontrado = await colecao.findOne(
+    { id: insumoId },
+    { projection: { _id: 0 } }
   );
 
-  if (!resultado.Item) {
+  if (!encontrado) {
     return {
       statusCode: 404,
       body: JSON.stringify({
@@ -53,7 +52,7 @@ export const handler = async (
     };
   }
 
-  const atual = resultado.Item as Record<string, unknown>;
+  const atual = encontrado as Record<string, unknown>;
   const alteracoes: Record<string, unknown> = {};
 
   if ("nome" in corpo) {
@@ -147,9 +146,7 @@ export const handler = async (
     atualizadoEm: new Date().toISOString()
   };
 
-  await documento.send(
-    new PutCommand({ TableName: TABELA_INSUMOS, Item: atualizado })
-  );
+  await colecao.replaceOne({ id: insumoId }, atualizado);
 
   return {
     statusCode: 200,
