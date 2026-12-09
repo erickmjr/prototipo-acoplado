@@ -72,3 +72,31 @@ O script `scripts/coletar-metricas.mjs` consolida os três indicadores: a
 cobertura da lógica de negócio, a quantidade de linhas dedicadas a simular
 serviços externos nos arquivos de teste e o número de violações da regra de
 dependência.
+
+## Cenário de portabilidade
+
+O branch `portabilidade/mongodb` substitui o DynamoDB pelo MongoDB, mantendo o
+modelo FaaS e o comportamento observável das cinco rotas. O commit congelado
+antes da troca está na tag `baseline-portabilidade`, e a medição é reproduzida
+com `npm run metrica:portabilidade`.
+
+Como a regra de negócio vive dentro dos handlers, a troca atingiu os cinco
+arquivos que contêm regra de negócio, num total de 151 linhas. Os cinco
+arquivos de teste também precisaram ser reescritos, somando 232 linhas, porque
+simulavam o SDK do provedor anterior.
+
+| Categoria | Arquivos | Linhas |
+| --- | --- | --- |
+| Código com regra de negócio | 5 | 151 |
+| Testes | 5 | 232 |
+| Configuração | 3 | 24 |
+| Total | 13 | 407 |
+
+## Nota sobre a contagem de violações
+
+O número de violações da regra de dependência caiu de 10 para 5 após a troca,
+sem que o acoplamento tenha diminuído. A causa é que o fornecedor anterior
+distribui o SDK em dois pacotes e cada handler importava os dois, enquanto o
+driver do MongoDB é um pacote só. Por isso o script passou a reportar também
+os módulos em violação, que são 5 antes e depois, e é essa a medida
+independente de fornecedor.
