@@ -45,9 +45,10 @@ const CATEGORIAS = [
   }
 ];
 
-// Arquivos gerados, fora da contagem: o lockfile reflete a árvore de
-// dependências do gerenciador de pacotes, não esforço de quem portou.
-const IGNORADOS = ["package-lock.json", "scripts/medir-portabilidade.mjs"];
+// Fora da contagem. O lockfile reflete a árvore de dependências do
+// gerenciador de pacotes, e os scripts e o README são instrumentação da
+// pesquisa: nenhum dos dois é esforço de quem portou a aplicação.
+const IGNORADOS = ["package-lock.json", "scripts/", "README.md"];
 
 function diferencas(referencia) {
   const saida = execSync(`git diff --numstat ${referencia}..HEAD`, {
